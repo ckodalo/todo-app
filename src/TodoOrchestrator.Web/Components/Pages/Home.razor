@@ -1,0 +1,215 @@
+@page "/"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using TodoOrchestrator.Web.Data
+@using TodoOrchestrator.Web.Models
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Todos</PageTitle>
+
+<h1>Todos</h1>
+
+<div class="row mb-3">
+    <div class="col-auto">
+        <label class="form-label">Filter by category</label>
+        <select class="form-select" @bind="filterCategoryId">
+            <option value="0">All categories</option>
+            @foreach (var c in categories)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+</div>
+
+<EditForm Model="newItem" OnValidSubmit="AddItem" class="card card-body mb-4">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label">Title</label>
+            <InputText class="form-control" @bind-Value="newItem.Title" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Category</label>
+            <InputSelect class="form-select" @bind-Value="newItem.CategoryId">
+                @foreach (var c in categories)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </InputSelect>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Created by</label>
+            <InputText class="form-control" @bind-Value="newItem.CreatedBy" />
+        </div>
+        <div class="col-md-3">
+            <button type="submit" class="btn btn-primary w-100">Add task</button>
+        </div>
+    </div>
+</EditForm>
+
+<EditForm Model="newCategory" OnValidSubmit="AddCategory" class="d-flex gap-2 mb-4 align-items-end">
+    <div>
+        <label class="form-label">New category</label>
+        <InputText class="form-control" @bind-Value="newCategory.Name" />
+    </div>
+    <div>
+        <label class="form-label">Color</label>
+        <InputText class="form-control form-control-color" type="color" @bind-Value="newCategory.ColorHex" />
+    </div>
+    <button type="submit" class="btn btn-outline-secondary">Add category</button>
+</EditForm>
+
+@if (items is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    var visibleItems = filterCategoryId == 0
+        ? items
+        : items.Where(i => i.CategoryId == filterCategoryId).ToList();
+
+    @if (!visibleItems.Any())
+    {
+        <p class="text-muted">No tasks yet.</p>
+    }
+    else
+    {
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Status</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Created by</th>
+                    <th>Created</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in visibleItems.OrderBy(i => i.Status).ThenByDescending(i => i.CreatedAt))
+                {
+                    <tr>
+                        <td style="min-width: 160px;">
+                            <select class="form-select form-select-sm" value="@item.Status"
+                                    @onchange="e => UpdateStatus(item, e.Value!.ToString()!)">
+                                <option value="@TodoStatus.Todo">Todo</option>
+                                <option value="@TodoStatus.InProgress">In Progress</option>
+                                <option value="@TodoStatus.Done">Done</option>
+                            </select>
+                        </td>
+                        <td class="@(item.Status == TodoStatus.Done ? "text-decoration-line-through text-muted" : "")">
+                            @item.Title
+                        </td>
+                        <td>
+                            <span class="badge" style="background-color: @item.Category?.ColorHex">
+                                @item.Category?.Name
+                            </span>
+                        </td>
+                        <td>@item.CreatedBy</td>
+                        <td>@item.CreatedAt.LocalDateTime.ToString("g")</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteItem(item)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private List<TodoItem> items = [];
+    private List<TodoCategory> categories = [];
+    private int filterCategoryId = 0;
+    private TodoItem newItem = new();
+    private TodoCategory newCategory = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+        newItem.CategoryId = categories.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private async Task LoadDataAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        categories = await db.Categories.OrderBy(c => c.Name).ToListAsync();
+        items = await db.Items.Include(i => i.Category).AsNoTracking().ToListAsync();
+    }
+
+    private async Task AddItem()
+    {
+        if (string.IsNullOrWhiteSpace(newItem.Title) || newItem.CategoryId == 0)
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.Items.Add(new TodoItem
+        {
+            Title = newItem.Title.Trim(),
+            CategoryId = newItem.CategoryId,
+            CreatedBy = string.IsNullOrWhiteSpace(newItem.CreatedBy) ? "me" : newItem.CreatedBy.Trim(),
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var categoryId = newItem.CategoryId;
+        var createdBy = newItem.CreatedBy;
+        newItem = new TodoItem { CategoryId = categoryId, CreatedBy = createdBy };
+
+        await LoadDataAsync();
+    }
+
+    private async Task AddCategory()
+    {
+        if (string.IsNullOrWhiteSpace(newCategory.Name))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.Categories.Add(new TodoCategory
+        {
+            Name = newCategory.Name.Trim(),
+            ColorHex = string.IsNullOrWhiteSpace(newCategory.ColorHex) ? "#6c757d" : newCategory.ColorHex,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        newCategory = new TodoCategory();
+        await LoadDataAsync();
+    }
+
+    private async Task UpdateStatus(TodoItem item, string statusValue)
+    {
+        var status = Enum.Parse<TodoStatus>(statusValue);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Items.FindAsync(item.Id);
+        if (entity is null)
+        {
+            return;
+        }
+
+        entity.Status = status;
+        entity.CompletedAt = status == TodoStatus.Done ? DateTimeOffset.UtcNow : null;
+        await db.SaveChangesAsync();
+
+        await LoadDataAsync();
+    }
+
+    private async Task DeleteItem(TodoItem item)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Items.FindAsync(item.Id);
+        if (entity is not null)
+        {
+            db.Items.Remove(entity);
+            await db.SaveChangesAsync();
+        }
+
+        await LoadDataAsync();
+    }
+}
