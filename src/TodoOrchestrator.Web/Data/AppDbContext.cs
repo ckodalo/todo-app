@@ -7,6 +7,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 {
     public DbSet<TodoCategory> Categories => Set<TodoCategory>();
     public DbSet<TodoItem> Items => Set<TodoItem>();
+    public DbSet<Agent> Agents => Set<Agent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -14,10 +15,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasIndex(c => c.Name)
             .IsUnique();
 
+        modelBuilder.Entity<Agent>()
+            .HasIndex(a => a.Name)
+            .IsUnique();
+
         modelBuilder.Entity<TodoItem>()
             .HasOne(i => i.Category)
             .WithMany(c => c.Items)
             .HasForeignKey(i => i.CategoryId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<TodoItem>()
+            .HasOne(i => i.AssignedAgent)
+            .WithMany(a => a.AssignedItems)
+            .HasForeignKey(i => i.AssignedAgentId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

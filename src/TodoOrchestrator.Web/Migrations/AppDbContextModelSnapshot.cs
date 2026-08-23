@@ -17,6 +17,43 @@ namespace TodoOrchestrator.Web.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
 
+            modelBuilder.Entity("TodoOrchestrator.Web.Models.Agent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ColorHex")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Specialty")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SystemPrompt")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Agents");
+                });
+
             modelBuilder.Entity("TodoOrchestrator.Web.Models.TodoCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -50,6 +87,9 @@ namespace TodoOrchestrator.Web.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("AssignedAgentId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("CategoryId")
                         .HasColumnType("INTEGER");
 
@@ -78,6 +118,8 @@ namespace TodoOrchestrator.Web.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssignedAgentId");
+
                     b.HasIndex("CategoryId");
 
                     b.ToTable("Items");
@@ -85,13 +127,25 @@ namespace TodoOrchestrator.Web.Migrations
 
             modelBuilder.Entity("TodoOrchestrator.Web.Models.TodoItem", b =>
                 {
+                    b.HasOne("TodoOrchestrator.Web.Models.Agent", "AssignedAgent")
+                        .WithMany("AssignedItems")
+                        .HasForeignKey("AssignedAgentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("TodoOrchestrator.Web.Models.TodoCategory", "Category")
                         .WithMany("Items")
                         .HasForeignKey("CategoryId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.Navigation("AssignedAgent");
+
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("TodoOrchestrator.Web.Models.Agent", b =>
+                {
+                    b.Navigation("AssignedItems");
                 });
 
             modelBuilder.Entity("TodoOrchestrator.Web.Models.TodoCategory", b =>

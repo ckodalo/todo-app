@@ -15,6 +15,9 @@ public class TodoItem
     public int CategoryId { get; set; }
     public TodoCategory? Category { get; set; }
 
+    public int? AssignedAgentId { get; set; }
+    public Agent? AssignedAgent { get; set; }
+
     public TodoStatus Status { get; set; } = TodoStatus.Todo;
 
     [MaxLength(60)]

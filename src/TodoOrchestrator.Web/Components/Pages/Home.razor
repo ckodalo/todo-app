@@ -9,6 +9,20 @@
 
 <h1>Todos</h1>
 
+<h2 class="h5">Agents</h2>
+<div class="d-flex flex-wrap gap-2 mb-4">
+    @foreach (var a in agents)
+    {
+        <span class="badge d-flex align-items-center gap-1" style="background-color: @a.ColorHex; font-size: 0.9rem;" title="@a.SystemPrompt">
+            @a.Name <span class="fw-normal opacity-75">· @a.Specialty</span>
+        </span>
+    }
+    @if (!agents.Any())
+    {
+        <span class="text-muted">No agents yet.</span>
+    }
+</div>
+
 <div class="row mb-3">
     <div class="col-auto">
         <label class="form-label">Filter by category</label>
@@ -81,6 +95,7 @@ else
                     <th>Status</th>
                     <th>Title</th>
                     <th>Category</th>
+                    <th>Agent</th>
                     <th>Created by</th>
                     <th>Created</th>
                     <th></th>
@@ -106,6 +121,16 @@ else
                                 @item.Category?.Name
                             </span>
                         </td>
+                        <td style="min-width: 180px;">
+                            <select class="form-select form-select-sm" value="@(item.AssignedAgentId?.ToString() ?? "")"
+                                    @onchange="e => AssignAgent(item, e.Value!.ToString()!)">
+                                <option value="">Unassigned</option>
+                                @foreach (var a in agents)
+                                {
+                                    <option value="@a.Id">@a.Name</option>
+                                }
+                            </select>
+                        </td>
                         <td>@item.CreatedBy</td>
                         <td>@item.CreatedAt.LocalDateTime.ToString("g")</td>
                         <td>
@@ -121,6 +146,7 @@ else
 @code {
     private List<TodoItem> items = [];
     private List<TodoCategory> categories = [];
+    private List<Agent> agents = [];
     private int filterCategoryId = 0;
     private TodoItem newItem = new();
     private TodoCategory newCategory = new();
@@ -135,7 +161,8 @@ else
     {
         await using var db = await DbFactory.CreateDbContextAsync();
         categories = await db.Categories.OrderBy(c => c.Name).ToListAsync();
-        items = await db.Items.Include(i => i.Category).AsNoTracking().ToListAsync();
+        agents = await db.Agents.OrderBy(a => a.Name).ToListAsync();
+        items = await db.Items.Include(i => i.Category).Include(i => i.AssignedAgent).AsNoTracking().ToListAsync();
     }
 
     private async Task AddItem()
@@ -195,6 +222,23 @@ else
 
         entity.Status = status;
         entity.CompletedAt = status == TodoStatus.Done ? DateTimeOffset.UtcNow : null;
+        await db.SaveChangesAsync();
+
+        await LoadDataAsync();
+    }
+
+    private async Task AssignAgent(TodoItem item, string agentIdValue)
+    {
+        int? agentId = int.TryParse(agentIdValue, out var parsed) ? parsed : null;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Items.FindAsync(item.Id);
+        if (entity is null)
+        {
+            return;
+        }
+
+        entity.AssignedAgentId = agentId;
         await db.SaveChangesAsync();
 
         await LoadDataAsync();
