@@ -1,0 +1,191 @@
+@page "/settings"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components
+@using Microsoft.EntityFrameworkCore
+@using TodoOrchestrator.Web.Data
+@using TodoOrchestrator.Web.Models
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Settings</PageTitle>
+
+<h1>Settings</h1>
+
+<EditForm Model="settings" OnValidSubmit="Save" class="ibm-card mb-4" style="max-width: 32rem;">
+    <div class="ibm-label" style="font-size: 0.8rem; text-transform: none; color: #161616; margin-bottom: 0.75rem;">LLM provider</div>
+
+    <div class="mb-3">
+        <label class="ibm-label">Provider</label>
+        <InputSelect class="form-select" @bind-Value="settings.Provider">
+            <option value="Anthropic">Anthropic</option>
+            <option value="OpenAI">OpenAI-compatible</option>
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label class="ibm-label">API key</label>
+        <InputText class="form-control" type="password" autocomplete="off" @bind-Value="settings.ApiKey" />
+    </div>
+
+    <div class="mb-3">
+        <label class="ibm-label">Model</label>
+        <InputText class="form-control" @bind-Value="settings.Model" placeholder="@DefaultModelPlaceholder" />
+        <small class="text-muted">Optional — defaults to @DefaultModelPlaceholder</small>
+    </div>
+
+    <div class="mb-3">
+        <label class="ibm-label">Base URL</label>
+        <InputText class="form-control" @bind-Value="settings.BaseUrl" placeholder="@DefaultBaseUrlPlaceholder" />
+        <small class="text-muted">Optional — for Azure OpenAI, Ollama, or other compatible endpoints</small>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Save</button>
+
+    @if (savedAt is not null)
+    {
+        <span class="text-muted ms-2" style="font-size: 0.75rem;">Saved @savedAt.Value.LocalDateTime.ToString("g")</span>
+    }
+</EditForm>
+
+<div class="ibm-card" style="max-width: 32rem;">
+    <div class="ibm-label" style="font-size: 0.8rem; text-transform: none; color: #161616; margin-bottom: 0.75rem;">LinkedIn</div>
+
+    @if (LinkedInErrorFlag is not null)
+    {
+        <div class="text-danger mb-3" style="font-size: 0.85rem;">@LinkedInErrorMessage(LinkedInErrorFlag)</div>
+    }
+    @if (LinkedInConnectedFlag == "1")
+    {
+        <div class="mb-3" style="font-size: 0.85rem; color: #24a148;">Connected to LinkedIn.</div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(linkedIn.PersonUrn))
+    {
+        <p style="font-size: 0.85rem;">Connected as <strong>@linkedIn.DisplayName</strong></p>
+        <button class="btn btn-sm btn-outline-danger mb-3" @onclick="Disconnect">Disconnect</button>
+    }
+    else
+    {
+        <p class="text-muted mb-3" style="font-size: 0.85rem;">Not connected.</p>
+    }
+
+    <EditForm Model="linkedIn" OnValidSubmit="SaveLinkedIn">
+        <div class="mb-3">
+            <label class="ibm-label">Client ID</label>
+            <InputText class="form-control" @bind-Value="linkedIn.ClientId" />
+        </div>
+        <div class="mb-3">
+            <label class="ibm-label">Client secret</label>
+            <InputText class="form-control" type="password" autocomplete="off" @bind-Value="linkedIn.ClientSecret" />
+        </div>
+        <div class="mb-3">
+            <label class="ibm-label">Redirect URI</label>
+            <InputText class="form-control" @bind-Value="linkedIn.RedirectUri" />
+            <small class="text-muted">Must exactly match the redirect URL registered on your LinkedIn app</small>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Save</button>
+
+        @if (linkedInSavedAt is not null)
+        {
+            <span class="text-muted ms-2" style="font-size: 0.75rem;">Saved @linkedInSavedAt.Value.LocalDateTime.ToString("g")</span>
+        }
+    </EditForm>
+
+    @if (!string.IsNullOrWhiteSpace(linkedIn.ClientId) && !string.IsNullOrWhiteSpace(linkedIn.ClientSecret))
+    {
+        <a class="btn btn-outline-primary mt-3" href="/signin/linkedin/start">Connect LinkedIn</a>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "linkedin_connected")]
+    public string? LinkedInConnectedFlag { get; set; }
+
+    [SupplyParameterFromQuery(Name = "linkedin_error")]
+    public string? LinkedInErrorFlag { get; set; }
+
+    private LlmSettings settings = new();
+    private DateTimeOffset? savedAt;
+
+    private LinkedInSettings linkedIn = new();
+    private DateTimeOffset? linkedInSavedAt;
+
+    private string DefaultModelPlaceholder => settings.Provider == "OpenAI" ? "gpt-4o-mini" : "claude-sonnet-5";
+    private string DefaultBaseUrlPlaceholder => settings.Provider == "OpenAI" ? "https://api.openai.com" : "https://api.anthropic.com";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        settings = await db.LlmSettings.AsNoTracking().FirstOrDefaultAsync() ?? new LlmSettings();
+        linkedIn = await db.LinkedInSettings.AsNoTracking().FirstOrDefaultAsync() ?? new LinkedInSettings();
+    }
+
+    private async Task Save()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.LlmSettings.FirstOrDefaultAsync();
+        if (entity is null)
+        {
+            db.LlmSettings.Add(settings);
+        }
+        else
+        {
+            entity.Provider = settings.Provider;
+            entity.ApiKey = settings.ApiKey;
+            entity.Model = settings.Model;
+            entity.BaseUrl = settings.BaseUrl;
+        }
+
+        await db.SaveChangesAsync();
+        savedAt = DateTimeOffset.UtcNow;
+    }
+
+    private async Task SaveLinkedIn()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.LinkedInSettings.FirstOrDefaultAsync();
+        if (entity is null)
+        {
+            db.LinkedInSettings.Add(new LinkedInSettings
+            {
+                ClientId = linkedIn.ClientId,
+                ClientSecret = linkedIn.ClientSecret,
+                RedirectUri = linkedIn.RedirectUri
+            });
+        }
+        else
+        {
+            entity.ClientId = linkedIn.ClientId;
+            entity.ClientSecret = linkedIn.ClientSecret;
+            entity.RedirectUri = linkedIn.RedirectUri;
+        }
+
+        await db.SaveChangesAsync();
+        linkedInSavedAt = DateTimeOffset.UtcNow;
+    }
+
+    private async Task Disconnect()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.LinkedInSettings.FirstOrDefaultAsync();
+        if (entity is not null)
+        {
+            entity.AccessToken = null;
+            entity.AccessTokenExpiresAt = null;
+            entity.PersonUrn = null;
+            entity.DisplayName = null;
+            await db.SaveChangesAsync();
+        }
+
+        linkedIn = await db.LinkedInSettings.AsNoTracking().FirstOrDefaultAsync() ?? new LinkedInSettings();
+    }
+
+    private static string LinkedInErrorMessage(string flag) => flag switch
+    {
+        "not_configured" => "Save your LinkedIn Client ID, secret, and redirect URI first.",
+        "denied" => "LinkedIn sign-in was cancelled or denied.",
+        "state_mismatch" => "Sign-in request expired or was tampered with. Try connecting again.",
+        "token_exchange_failed" => "LinkedIn rejected the token exchange. Check your Client ID/secret and redirect URI.",
+        _ => "Something went wrong connecting to LinkedIn."
+    };
+}

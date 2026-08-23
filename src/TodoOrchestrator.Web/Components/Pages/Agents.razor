@@ -1,0 +1,81 @@
+@page "/agents"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using TodoOrchestrator.Web.Data
+@using TodoOrchestrator.Web.Models
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Agents</PageTitle>
+
+<h1>Agents</h1>
+
+<EditForm Model="newAgent" OnValidSubmit="AddAgent" class="ibm-card mb-4">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="ibm-label">Agent name</label>
+            <InputText class="form-control" @bind-Value="newAgent.Name" />
+        </div>
+        <div class="col-md-6">
+            <label class="ibm-label">System prompt</label>
+            <InputTextArea class="form-control" rows="2" @bind-Value="newAgent.SystemPrompt" />
+        </div>
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-outline-success w-100">Add agent</button>
+        </div>
+    </div>
+</EditForm>
+
+@if (!agents.Any())
+{
+    <p class="text-muted">No agents yet.</p>
+}
+else
+{
+    <div class="agent-grid">
+        @foreach (var a in agents)
+        {
+            <div class="ibm-card agent-card">
+                <div class="agent-card-header">
+                    <span class="agent-name">@a.Name</span>
+                </div>
+                <p class="agent-prompt">@a.SystemPrompt</p>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<Agent> agents = [];
+    private Agent newAgent = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAgentsAsync();
+    }
+
+    private async Task LoadAgentsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        agents = await db.Agents.OrderBy(a => a.Name).ToListAsync();
+    }
+
+    private async Task AddAgent()
+    {
+        if (string.IsNullOrWhiteSpace(newAgent.Name) || string.IsNullOrWhiteSpace(newAgent.SystemPrompt))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.Agents.Add(new Agent
+        {
+            Name = newAgent.Name.Trim(),
+            SystemPrompt = newAgent.SystemPrompt.Trim(),
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        newAgent = new Agent();
+        await LoadAgentsAsync();
+    }
+}

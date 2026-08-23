@@ -1,5 +1,54 @@
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: 'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    color: #161616;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-weight: 400;
+    letter-spacing: -0.01em;
+}
+
+h1 {
+    font-size: 1.75rem;
+    font-weight: 300;
+    margin-bottom: 1.5rem;
+}
+
+.ibm-label, .form-label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #525252;
+    margin-bottom: 0.25rem;
+}
+
+.ibm-card {
+    background: #ffffff;
+    border: 1px solid #e0e0e0;
+    border-radius: 0;
+    padding: 1rem;
+}
+
+.btn {
+    border-radius: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+.form-control, .form-select {
+    border-radius: 0;
+    font-size: 0.8125rem;
+}
+
+.badge {
+    border-radius: 0;
+    font-weight: 500;
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
 }
 
 a, .btn-link {
@@ -8,8 +57,138 @@ a, .btn-link {
 
 .btn-primary {
     color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    background-color: #0f62fe;
+    border-color: #0f62fe;
+}
+
+/* todo list */
+.todo-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-top: 1px solid #e0e0e0;
+}
+
+.todo-row {
+    border-bottom: 1px solid #e0e0e0;
+    padding: 0.75rem 0;
+}
+
+.todo-row-main {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.todo-check {
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 0;
+    flex: 0 0 auto;
+}
+
+.todo-title {
+    flex: 1 1 auto;
+    min-width: 8rem;
+    font-size: 0.9rem;
+}
+
+.todo-title-done {
+    text-decoration: line-through;
+    color: #8d8d8d;
+}
+
+.todo-category {
+    flex: 0 0 auto;
+}
+
+.todo-agent-select {
+    max-width: 10rem;
+}
+
+.todo-meta {
+    font-size: 0.75rem;
+    color: #8d8d8d;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.agent-plan {
+    margin: 0.5rem 0 0 2rem;
+    padding: 0.75rem 1rem;
+    background: #f4f4f4;
+    border-left: 3px solid #0f62fe;
+    font-size: 0.85rem;
+}
+
+.agent-plan-header {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #525252;
+    margin-bottom: 0.5rem;
+}
+
+.agent-plan-steps {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.agent-plan-text {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.agent-plan-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #525252;
+}
+
+.ibm-spinner {
+    width: 0.9rem;
+    height: 0.9rem;
+    border: 2px solid #c6c6c6;
+    border-top-color: #0f62fe;
+    border-radius: 50%;
+    display: inline-block;
+    animation: ibm-spin 0.7s linear infinite;
+}
+
+@keyframes ibm-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* agents page */
+.agent-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 1rem;
+}
+
+.agent-card {
+    padding: 1rem;
+}
+
+.agent-card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.agent-name {
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.agent-prompt {
+    font-size: 0.8rem;
+    color: #525252;
+    margin: 0.25rem 0 0;
+    white-space: pre-wrap;
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {

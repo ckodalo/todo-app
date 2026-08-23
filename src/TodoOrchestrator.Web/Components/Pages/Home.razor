@@ -1,49 +1,28 @@
 @page "/"
 @rendermode InteractiveServer
+@implements IDisposable
+@using System.Text.RegularExpressions
 @using Microsoft.EntityFrameworkCore
 @using TodoOrchestrator.Web.Data
 @using TodoOrchestrator.Web.Models
+@using TodoOrchestrator.Web.Services
 @inject IDbContextFactory<AppDbContext> DbFactory
+@inject ILlmClient LlmClient
+@inject LinkedInClient LinkedInClient
+@inject CategoryFilterState FilterState
 
 <PageTitle>Todos</PageTitle>
 
 <h1>Todos</h1>
 
-<h2 class="h5">Agents</h2>
-<div class="d-flex flex-wrap gap-2 mb-4">
-    @foreach (var a in agents)
-    {
-        <span class="badge d-flex align-items-center gap-1" style="background-color: @a.ColorHex; font-size: 0.9rem;" title="@a.SystemPrompt">
-            @a.Name <span class="fw-normal opacity-75">· @a.Specialty</span>
-        </span>
-    }
-    @if (!agents.Any())
-    {
-        <span class="text-muted">No agents yet.</span>
-    }
-</div>
-
-<div class="row mb-3">
-    <div class="col-auto">
-        <label class="form-label">Filter by category</label>
-        <select class="form-select" @bind="filterCategoryId">
-            <option value="0">All categories</option>
-            @foreach (var c in categories)
-            {
-                <option value="@c.Id">@c.Name</option>
-            }
-        </select>
-    </div>
-</div>
-
-<EditForm Model="newItem" OnValidSubmit="AddItem" class="card card-body mb-4">
+<EditForm Model="newItem" OnValidSubmit="AddItem" class="ibm-card mb-4">
     <div class="row g-2 align-items-end">
-        <div class="col-md-4">
-            <label class="form-label">Title</label>
+        <div class="col-md-5">
+            <label class="ibm-label">Title</label>
             <InputText class="form-control" @bind-Value="newItem.Title" />
         </div>
         <div class="col-md-3">
-            <label class="form-label">Category</label>
+            <label class="ibm-label">Category</label>
             <InputSelect class="form-select" @bind-Value="newItem.CategoryId">
                 @foreach (var c in categories)
                 {
@@ -52,36 +31,24 @@
             </InputSelect>
         </div>
         <div class="col-md-2">
-            <label class="form-label">Created by</label>
+            <label class="ibm-label">Created by</label>
             <InputText class="form-control" @bind-Value="newItem.CreatedBy" />
         </div>
-        <div class="col-md-3">
+        <div class="col-md-2">
             <button type="submit" class="btn btn-primary w-100">Add task</button>
         </div>
     </div>
 </EditForm>
 
-<EditForm Model="newCategory" OnValidSubmit="AddCategory" class="d-flex gap-2 mb-4 align-items-end">
-    <div>
-        <label class="form-label">New category</label>
-        <InputText class="form-control" @bind-Value="newCategory.Name" />
-    </div>
-    <div>
-        <label class="form-label">Color</label>
-        <InputText class="form-control form-control-color" type="color" @bind-Value="newCategory.ColorHex" />
-    </div>
-    <button type="submit" class="btn btn-outline-secondary">Add category</button>
-</EditForm>
-
 @if (items is null)
 {
-    <p><em>Loading...</em></p>
+    <p class="text-muted">Loading...</p>
 }
 else
 {
-    var visibleItems = filterCategoryId == 0
+    var visibleItems = FilterState.SelectedCategoryId == 0
         ? items
-        : items.Where(i => i.CategoryId == filterCategoryId).ToList();
+        : items.Where(i => i.CategoryId == FilterState.SelectedCategoryId).ToList();
 
     @if (!visibleItems.Any())
     {
@@ -89,57 +56,91 @@ else
     }
     else
     {
-        <table class="table align-middle">
-            <thead>
-                <tr>
-                    <th>Status</th>
-                    <th>Title</th>
-                    <th>Category</th>
-                    <th>Agent</th>
-                    <th>Created by</th>
-                    <th>Created</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var item in visibleItems.OrderBy(i => i.Status).ThenByDescending(i => i.CreatedAt))
-                {
-                    <tr>
-                        <td style="min-width: 160px;">
-                            <select class="form-select form-select-sm" value="@item.Status"
-                                    @onchange="e => UpdateStatus(item, e.Value!.ToString()!)">
-                                <option value="@TodoStatus.Todo">Todo</option>
-                                <option value="@TodoStatus.InProgress">In Progress</option>
-                                <option value="@TodoStatus.Done">Done</option>
-                            </select>
-                        </td>
-                        <td class="@(item.Status == TodoStatus.Done ? "text-decoration-line-through text-muted" : "")">
-                            @item.Title
-                        </td>
-                        <td>
-                            <span class="badge" style="background-color: @item.Category?.ColorHex">
-                                @item.Category?.Name
-                            </span>
-                        </td>
-                        <td style="min-width: 180px;">
-                            <select class="form-select form-select-sm" value="@(item.AssignedAgentId?.ToString() ?? "")"
-                                    @onchange="e => AssignAgent(item, e.Value!.ToString()!)">
-                                <option value="">Unassigned</option>
-                                @foreach (var a in agents)
+        <ul class="todo-list">
+            @foreach (var item in visibleItems.OrderBy(i => i.Status == TodoStatus.Done).ThenByDescending(i => i.CreatedAt))
+            {
+                <li class="todo-row">
+                    <div class="todo-row-main">
+                        <input type="checkbox" class="form-check-input todo-check" checked="@(item.Status == TodoStatus.Done)"
+                               @onchange="e => ToggleDone(item, (bool)e.Value!)" />
+                        <span class="todo-title @(item.Status == TodoStatus.Done ? "todo-title-done" : "")">@item.Title</span>
+                        <span class="badge todo-category" style="background-color: @item.Category?.ColorHex">@item.Category?.Name</span>
+
+                        <select class="form-select form-select-sm todo-agent-select" value="@(item.AssignedAgentId?.ToString() ?? "")"
+                                @onchange="e => AssignAgent(item, e.Value!.ToString()!)">
+                            <option value="">Unassigned</option>
+                            @foreach (var a in agents)
+                            {
+                                <option value="@a.Id">@a.Name</option>
+                            }
+                        </select>
+
+                        @if (item.AssignedAgentId is not null)
+                        {
+                            <button class="btn btn-sm btn-outline-primary" disabled="@runningItemIds.Contains(item.Id)"
+                                    @onclick="() => RunAgentAsync(item)">
+                                Run agent
+                            </button>
+                        }
+
+                        <span class="todo-meta">@item.CreatedBy · @item.CreatedAt.LocalDateTime.ToString("g")</span>
+
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteItem(item)">Delete</button>
+                    </div>
+
+                    @if (runningItemIds.Contains(item.Id))
+                    {
+                        <div class="agent-plan agent-plan-loading">
+                            <span class="ibm-spinner" aria-hidden="true"></span>
+                            Generating plan…
+                        </div>
+                    }
+                    else if (item.AgentOutput is not null)
+                    {
+                        <div class="agent-plan">
+                            <div class="agent-plan-header">@item.AssignedAgent?.Name plan · @item.AgentOutputAt?.LocalDateTime.ToString("g")</div>
+                            @{
+                                var steps = ParseSteps(item.AgentOutput);
+                            }
+                            @if (steps.Count > 1)
+                            {
+                                <ol class="agent-plan-steps">
+                                    @foreach (var step in steps)
+                                    {
+                                        <li>@step</li>
+                                    }
+                                </ol>
+                            }
+                            else
+                            {
+                                <p class="agent-plan-text">@item.AgentOutput</p>
+                            }
+
+                            <label class="ibm-label mt-2">Draft to post</label>
+                            <textarea class="form-control form-control-sm" rows="3"
+                                      value="@GetLinkedInDraft(item)"
+                                      @onchange="e => linkedInDrafts[item.Id] = e.Value!.ToString()!"></textarea>
+
+                            @if (item.LinkedInPostedAt is not null)
+                            {
+                                <span class="text-muted d-block mt-1" style="font-size: 0.75rem;">Posted to LinkedIn · @item.LinkedInPostedAt.Value.LocalDateTime.ToString("g")</span>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-primary mt-2" disabled="@postingItemIds.Contains(item.Id)"
+                                        @onclick="() => PostToLinkedInAsync(item)">
+                                    Post to LinkedIn
+                                </button>
+                                @if (linkedInErrors.TryGetValue(item.Id, out var linkedInError))
                                 {
-                                    <option value="@a.Id">@a.Name</option>
+                                    <div class="text-danger mt-1" style="font-size: 0.75rem;">@linkedInError</div>
                                 }
-                            </select>
-                        </td>
-                        <td>@item.CreatedBy</td>
-                        <td>@item.CreatedAt.LocalDateTime.ToString("g")</td>
-                        <td>
-                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteItem(item)">Delete</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+                            }
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
     }
 }
 
@@ -147,14 +148,31 @@ else
     private List<TodoItem> items = [];
     private List<TodoCategory> categories = [];
     private List<Agent> agents = [];
-    private int filterCategoryId = 0;
+    private HashSet<int> runningItemIds = [];
+    private HashSet<int> postingItemIds = [];
+    private Dictionary<int, string> linkedInDrafts = [];
+    private Dictionary<int, string> linkedInErrors = [];
     private TodoItem newItem = new();
-    private TodoCategory newCategory = new();
 
     protected override async Task OnInitializedAsync()
     {
         await LoadDataAsync();
         newItem.CategoryId = categories.FirstOrDefault()?.Id ?? 0;
+        FilterState.Changed += OnFilterChanged;
+    }
+
+    private async void OnFilterChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        FilterState.Changed -= OnFilterChanged;
     }
 
     private async Task LoadDataAsync()
@@ -189,29 +207,9 @@ else
         await LoadDataAsync();
     }
 
-    private async Task AddCategory()
+    private async Task ToggleDone(TodoItem item, bool isDone)
     {
-        if (string.IsNullOrWhiteSpace(newCategory.Name))
-        {
-            return;
-        }
-
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.Categories.Add(new TodoCategory
-        {
-            Name = newCategory.Name.Trim(),
-            ColorHex = string.IsNullOrWhiteSpace(newCategory.ColorHex) ? "#6c757d" : newCategory.ColorHex,
-            CreatedAt = DateTimeOffset.UtcNow
-        });
-        await db.SaveChangesAsync();
-
-        newCategory = new TodoCategory();
-        await LoadDataAsync();
-    }
-
-    private async Task UpdateStatus(TodoItem item, string statusValue)
-    {
-        var status = Enum.Parse<TodoStatus>(statusValue);
+        var status = isDone ? TodoStatus.Done : TodoStatus.Todo;
 
         await using var db = await DbFactory.CreateDbContextAsync();
         var entity = await db.Items.FindAsync(item.Id);
@@ -221,7 +219,7 @@ else
         }
 
         entity.Status = status;
-        entity.CompletedAt = status == TodoStatus.Done ? DateTimeOffset.UtcNow : null;
+        entity.CompletedAt = isDone ? DateTimeOffset.UtcNow : null;
         await db.SaveChangesAsync();
 
         await LoadDataAsync();
@@ -244,6 +242,101 @@ else
         await LoadDataAsync();
     }
 
+    private async Task RunAgentAsync(TodoItem item)
+    {
+        if (item.AssignedAgentId is null || runningItemIds.Contains(item.Id))
+        {
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var agent = await db.Agents.FindAsync(item.AssignedAgentId.Value);
+        if (agent is null)
+        {
+            return;
+        }
+
+        runningItemIds.Add(item.Id);
+        StateHasChanged();
+
+        string output;
+        try
+        {
+            var userPrompt = $"""
+                Task: {item.Title}
+                Category: {item.Category?.Name}
+                {(string.IsNullOrWhiteSpace(item.Description) ? "" : $"Description: {item.Description}")}
+
+                Break this task down into a short, concrete list of steps needed to complete it. Keep it under 10 items.
+                """;
+            output = await LlmClient.GetCompletionAsync(agent.SystemPrompt, userPrompt);
+        }
+        catch (Exception ex)
+        {
+            output = $"Error running agent: {ex.Message}";
+        }
+
+        var entity = await db.Items.FindAsync(item.Id);
+        if (entity is not null)
+        {
+            entity.AgentOutput = output;
+            entity.AgentOutputAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        runningItemIds.Remove(item.Id);
+        await LoadDataAsync();
+    }
+
+    private string GetLinkedInDraft(TodoItem item)
+    {
+        if (!linkedInDrafts.TryGetValue(item.Id, out var draft))
+        {
+            draft = item.AgentOutput ?? "";
+            linkedInDrafts[item.Id] = draft;
+        }
+
+        return draft;
+    }
+
+    private async Task PostToLinkedInAsync(TodoItem item)
+    {
+        if (postingItemIds.Contains(item.Id) || item.LinkedInPostedAt is not null)
+        {
+            return;
+        }
+
+        var text = GetLinkedInDraft(item);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        postingItemIds.Add(item.Id);
+        linkedInErrors.Remove(item.Id);
+        StateHasChanged();
+
+        try
+        {
+            await LinkedInClient.PostAsync(text);
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var entity = await db.Items.FindAsync(item.Id);
+            if (entity is not null)
+            {
+                entity.LinkedInPostedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            linkedInErrors[item.Id] = ex.Message;
+        }
+
+        postingItemIds.Remove(item.Id);
+        await LoadDataAsync();
+    }
+
     private async Task DeleteItem(TodoItem item)
     {
         await using var db = await DbFactory.CreateDbContextAsync();
@@ -255,5 +348,17 @@ else
         }
 
         await LoadDataAsync();
+    }
+
+    private static List<string> ParseSteps(string output)
+    {
+        var lines = output
+            .Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .Select(l => Regex.Replace(l, @"^(\d+[\.\)]|[-*•])\s*", ""))
+            .ToList();
+
+        return lines.Count > 1 ? lines : [output.Trim()];
     }
 }

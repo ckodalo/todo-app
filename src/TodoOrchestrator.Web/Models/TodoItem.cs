@@ -25,4 +25,9 @@ public class TodoItem
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+
+    public string? AgentOutput { get; set; }
+    public DateTimeOffset? AgentOutputAt { get; set; }
+
+    public DateTimeOffset? LinkedInPostedAt { get; set; }
 }
