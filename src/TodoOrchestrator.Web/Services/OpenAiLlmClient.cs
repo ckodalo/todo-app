@@ -15,9 +15,20 @@ public class OpenAiLlmClient(HttpClient http)
         }
 
         var baseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl) ? "https://api.openai.com" : settings.BaseUrl.TrimEnd('/');
-        var model = string.IsNullOrWhiteSpace(settings.Model) ? "gpt-4o-mini" : settings.Model;
+        var isQwenEndpoint = baseUrl.Contains("dashscope", StringComparison.OrdinalIgnoreCase)
+            || baseUrl.Contains("maas.aliyuncs.com", StringComparison.OrdinalIgnoreCase);
+        var configuredModel = settings.Model.Trim();
+        var model = string.IsNullOrWhiteSpace(configuredModel)
+            ? isQwenEndpoint ? "qwen3.7-plus" : "gpt-4o-mini"
+            : isQwenEndpoint && configuredModel.Equals("qwen-plus", StringComparison.OrdinalIgnoreCase)
+                ? "qwen3.7-plus"
+                : configuredModel;
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/chat/completions");
+        var completionsUrl = baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+            ? $"{baseUrl}/chat/completions"
+            : $"{baseUrl}/v1/chat/completions";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, completionsUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
         request.Content = JsonContent.Create(new
         {

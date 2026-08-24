@@ -1,7 +1,5 @@
 @page "/"
 @rendermode InteractiveServer
-@implements IDisposable
-@using System.Text.RegularExpressions
 @using Microsoft.EntityFrameworkCore
 @using TodoOrchestrator.Web.Data
 @using TodoOrchestrator.Web.Models
@@ -9,356 +7,227 @@
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject ILlmClient LlmClient
 @inject LinkedInClient LinkedInClient
-@inject CategoryFilterState FilterState
 
-<PageTitle>Todos</PageTitle>
+<PageTitle>Sway — Publishing studio</PageTitle>
 
-<h1>Todos</h1>
-
-<EditForm Model="newItem" OnValidSubmit="AddItem" class="ibm-card mb-4">
-    <div class="row g-2 align-items-end">
-        <div class="col-md-5">
-            <label class="ibm-label">Title</label>
-            <InputText class="form-control" @bind-Value="newItem.Title" />
-        </div>
-        <div class="col-md-3">
-            <label class="ibm-label">Category</label>
-            <InputSelect class="form-select" @bind-Value="newItem.CategoryId">
-                @foreach (var c in categories)
-                {
-                    <option value="@c.Id">@c.Name</option>
-                }
-            </InputSelect>
-        </div>
-        <div class="col-md-2">
-            <label class="ibm-label">Created by</label>
-            <InputText class="form-control" @bind-Value="newItem.CreatedBy" />
-        </div>
-        <div class="col-md-2">
-            <button type="submit" class="btn btn-primary w-100">Add task</button>
-        </div>
-    </div>
-</EditForm>
-
-@if (items is null)
-{
-    <p class="text-muted">Loading...</p>
-}
-else
-{
-    var visibleItems = FilterState.SelectedCategoryId == 0
-        ? items
-        : items.Where(i => i.CategoryId == FilterState.SelectedCategoryId).ToList();
-
-    @if (!visibleItems.Any())
-    {
-        <p class="text-muted">No tasks yet.</p>
-    }
-    else
-    {
-        <ul class="todo-list">
-            @foreach (var item in visibleItems.OrderBy(i => i.Status == TodoStatus.Done).ThenByDescending(i => i.CreatedAt))
+<div class="publisher-page">
+    <header class="publisher-heading">
+        <div><span class="pane-eyebrow">Sway studio</span><h1>Make something worth sharing.</h1><p>Shape one idea into content that feels native wherever it lands.</p></div>
+        <div class="publisher-heading-actions">
+            @if (drafts.Any())
             {
-                <li class="todo-row">
-                    <div class="todo-row-main">
-                        <input type="checkbox" class="form-check-input todo-check" checked="@(item.Status == TodoStatus.Done)"
-                               @onchange="e => ToggleDone(item, (bool)e.Value!)" />
-                        <span class="todo-title @(item.Status == TodoStatus.Done ? "todo-title-done" : "")">@item.Title</span>
-                        <span class="badge todo-category" style="background-color: @item.Category?.ColorHex">@item.Category?.Name</span>
-
-                        <select class="form-select form-select-sm todo-agent-select" value="@(item.AssignedAgentId?.ToString() ?? "")"
-                                @onchange="e => AssignAgent(item, e.Value!.ToString()!)">
-                            <option value="">Unassigned</option>
-                            @foreach (var a in agents)
-                            {
-                                <option value="@a.Id">@a.Name</option>
-                            }
-                        </select>
-
-                        @if (item.AssignedAgentId is not null)
-                        {
-                            <button class="btn btn-sm btn-outline-primary" disabled="@runningItemIds.Contains(item.Id)"
-                                    @onclick="() => RunAgentAsync(item)">
-                                Run agent
-                            </button>
-                        }
-
-                        <span class="todo-meta">@item.CreatedBy · @item.CreatedAt.LocalDateTime.ToString("g")</span>
-
-                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteItem(item)">Delete</button>
-                    </div>
-
-                    @if (runningItemIds.Contains(item.Id))
-                    {
-                        <div class="agent-plan agent-plan-loading">
-                            <span class="ibm-spinner" aria-hidden="true"></span>
-                            Generating plan…
-                        </div>
-                    }
-                    else if (item.AgentOutput is not null)
-                    {
-                        <div class="agent-plan">
-                            <div class="agent-plan-header">@item.AssignedAgent?.Name plan · @item.AgentOutputAt?.LocalDateTime.ToString("g")</div>
-                            @{
-                                var steps = ParseSteps(item.AgentOutput);
-                            }
-                            @if (steps.Count > 1)
-                            {
-                                <ol class="agent-plan-steps">
-                                    @foreach (var step in steps)
-                                    {
-                                        <li>@step</li>
-                                    }
-                                </ol>
-                            }
-                            else
-                            {
-                                <p class="agent-plan-text">@item.AgentOutput</p>
-                            }
-
-                            <label class="ibm-label mt-2">Draft to post</label>
-                            <textarea class="form-control form-control-sm" rows="3"
-                                      value="@GetLinkedInDraft(item)"
-                                      @onchange="e => linkedInDrafts[item.Id] = e.Value!.ToString()!"></textarea>
-
-                            @if (item.LinkedInPostedAt is not null)
-                            {
-                                <span class="text-muted d-block mt-1" style="font-size: 0.75rem;">Posted to LinkedIn · @item.LinkedInPostedAt.Value.LocalDateTime.ToString("g")</span>
-                            }
-                            else
-                            {
-                                <button class="btn btn-sm btn-outline-primary mt-2" disabled="@postingItemIds.Contains(item.Id)"
-                                        @onclick="() => PostToLinkedInAsync(item)">
-                                    Post to LinkedIn
-                                </button>
-                                @if (linkedInErrors.TryGetValue(item.Id, out var linkedInError))
-                                {
-                                    <div class="text-danger mt-1" style="font-size: 0.75rem;">@linkedInError</div>
-                                }
-                            }
-                        </div>
-                    }
-                </li>
+                <select class="form-select" value="@(currentDraft?.Id.ToString() ?? "")" @onchange="OpenDraft">
+                    <option value="">Recent drafts</option>
+                    @foreach (var draft in drafts.Take(12)) { <option value="@draft.Id">@draft.Title</option> }
+                </select>
             }
-        </ul>
-    }
-}
+            <button class="btn btn-outline-primary" @onclick="NewDraft">New draft</button>
+        </div>
+    </header>
+
+    <main class="publisher-workspace">
+        <section class="conversation-pane">
+            <div class="conversation-scroll">
+                @if (currentDraft is null)
+                {
+                    <div class="welcome-message">
+                        <div class="assistant-mark">S</div>
+                        <div><h2>What do you want to put into the world?</h2><p>Drop in a thought, story, launch, hot take, or half-formed idea. Sway will shape it into finished social content.</p></div>
+                    </div>
+                }
+                else
+                {
+                    <div class="chat-message user-message"><span>You</span><p>@currentDraft.Title</p></div>
+                    <div class="chat-message assistant-message">
+                        <span>Assistant · @SelectedVoice.Name</span>
+                        <textarea class="content-editor" value="@editableContent" @oninput="ContentChanged" aria-label="Generated post content"></textarea>
+                        <div class="editor-actions">
+                            <span>@editableContent.Length characters · changes are saved before posting</span>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="SaveContentAsync">Save changes</button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="prompt-dock">
+                <textarea class="form-control prompt-input" rows="3" placeholder="@(currentDraft is null ? "Tell me what you want to write..." : "Ask for a revision...")" @bind="prompt"></textarea>
+                <div class="prompt-options">
+                    <select class="form-select" @bind="selectedAgentId">
+                        @foreach (var agent in agents) { <option value="@agent.Id">@agent.Name</option> }
+                    </select>
+                    <select class="form-select" @bind="selectedVoiceId">
+                        @foreach (var voice in WritingVoices) { <option value="@voice.Id">@voice.Name</option> }
+                    </select>
+                    <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(prompt) || generating)" @onclick="GenerateAsync">
+                        @(generating ? "Writing..." : currentDraft is null ? "Generate post" : "Revise")
+                    </button>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(errorMessage)) { <div class="text-danger mt-2">@errorMessage</div> }
+            </div>
+        </section>
+
+        <aside class="social-preview-pane">
+            <div class="social-preview-header"><div><span class="pane-eyebrow">Channel preview</span><h2>LinkedIn</h2></div><span class="preview-status">Public</span></div>
+            @if (string.IsNullOrWhiteSpace(editableContent))
+            {
+                <div class="preview-empty">Your finished post will appear here as you write and edit.</div>
+            }
+            else
+            {
+                <div class="linkedin-card preview-large social-post-card">
+                    <div class="linkedin-author">
+                        <div class="linkedin-avatar">@DisplayInitials</div>
+                        <div><strong>@LinkedInDisplayName</strong><span>Author · Now · 🌐</span></div>
+                        <span class="linkedin-more">•••</span>
+                    </div>
+                    <div class="linkedin-copy">@editableContent</div>
+                    <div class="linkedin-metrics"><span>👍 💡 ❤️</span><span>0 comments</span></div>
+                    <div class="linkedin-actions"><span>Like</span><span>Comment</span><span>Repost</span><span>Send</span></div>
+                </div>
+                <div class="publish-bar">
+                    <div><strong>Ready to publish?</strong><span>The exact previewed copy will be posted.</span></div>
+                    <button class="btn btn-primary" disabled="@(posting || currentDraft?.LinkedInPostedAt is not null)" @onclick="PostAsync">
+                        @(currentDraft?.LinkedInPostedAt is not null ? "Posted" : posting ? "Posting..." : "Post to LinkedIn")
+                    </button>
+                </div>
+            }
+        </aside>
+    </main>
+</div>
 
 @code {
-    private List<TodoItem> items = [];
-    private List<TodoCategory> categories = [];
+    private sealed record WritingVoice(string Id, string Name, string Direction);
+    private static readonly IReadOnlyList<WritingVoice> WritingVoices =
+    [
+        new("clear-operator", "Clear operator", "Crisp, practical, confident, short paragraphs, low jargon."),
+        new("insightful-analyst", "Insightful analyst", "Evidence-led, thoughtful, non-obvious insight, no hype."),
+        new("warm-mentor", "Warm mentor", "Generous, experienced, encouraging, and clear."),
+        new("story-builder", "Story-led builder", "Open with a concrete moment, tell a concise story, land a useful lesson."),
+        new("bold-contrarian", "Bold contrarian", "Challenge a familiar assumption credibly, without clickbait."),
+        new("executive-brief", "Executive brief", "Direct, strategic, economical, and decisive."),
+        new("technical-explainer", "Technical explainer", "Precise but accessible, with one strong example and takeaway.")
+    ];
+
+    private List<TodoItem> drafts = [];
     private List<Agent> agents = [];
-    private HashSet<int> runningItemIds = [];
-    private HashSet<int> postingItemIds = [];
-    private Dictionary<int, string> linkedInDrafts = [];
-    private Dictionary<int, string> linkedInErrors = [];
-    private TodoItem newItem = new();
+    private List<TodoCategory> categories = [];
+    private TodoItem? currentDraft;
+    private int selectedAgentId;
+    private string selectedVoiceId = "clear-operator";
+    private string prompt = string.Empty;
+    private string editableContent = string.Empty;
+    private string LinkedInDisplayName = "LinkedIn member";
+    private string errorMessage = string.Empty;
+    private bool generating;
+    private bool posting;
+
+    private WritingVoice SelectedVoice => WritingVoices.First(voice => voice.Id == selectedVoiceId);
+    private string DisplayInitials => string.Join("", LinkedInDisplayName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(part => char.ToUpperInvariant(part[0])));
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadDataAsync();
-        newItem.CategoryId = categories.FirstOrDefault()?.Id ?? 0;
-        FilterState.Changed += OnFilterChanged;
+        await LoadAsync();
+        selectedAgentId = agents.FirstOrDefault()?.Id ?? 0;
     }
 
-    private async void OnFilterChanged()
-    {
-        await InvokeAsync(async () =>
-        {
-            await LoadDataAsync();
-            StateHasChanged();
-        });
-    }
-
-    public void Dispose()
-    {
-        FilterState.Changed -= OnFilterChanged;
-    }
-
-    private async Task LoadDataAsync()
+    private async Task LoadAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
-        categories = await db.Categories.OrderBy(c => c.Name).ToListAsync();
-        agents = await db.Agents.OrderBy(a => a.Name).ToListAsync();
-        items = await db.Items.Include(i => i.Category).Include(i => i.AssignedAgent).AsNoTracking().ToListAsync();
-    }
-
-    private async Task AddItem()
-    {
-        if (string.IsNullOrWhiteSpace(newItem.Title) || newItem.CategoryId == 0)
-        {
-            return;
-        }
-
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.Items.Add(new TodoItem
-        {
-            Title = newItem.Title.Trim(),
-            CategoryId = newItem.CategoryId,
-            CreatedBy = string.IsNullOrWhiteSpace(newItem.CreatedBy) ? "me" : newItem.CreatedBy.Trim(),
-            CreatedAt = DateTimeOffset.UtcNow
-        });
-        await db.SaveChangesAsync();
-
-        var categoryId = newItem.CategoryId;
-        var createdBy = newItem.CreatedBy;
-        newItem = new TodoItem { CategoryId = categoryId, CreatedBy = createdBy };
-
-        await LoadDataAsync();
-    }
-
-    private async Task ToggleDone(TodoItem item, bool isDone)
-    {
-        var status = isDone ? TodoStatus.Done : TodoStatus.Todo;
-
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var entity = await db.Items.FindAsync(item.Id);
-        if (entity is null)
-        {
-            return;
-        }
-
-        entity.Status = status;
-        entity.CompletedAt = isDone ? DateTimeOffset.UtcNow : null;
-        await db.SaveChangesAsync();
-
-        await LoadDataAsync();
-    }
-
-    private async Task AssignAgent(TodoItem item, string agentIdValue)
-    {
-        int? agentId = int.TryParse(agentIdValue, out var parsed) ? parsed : null;
-
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var entity = await db.Items.FindAsync(item.Id);
-        if (entity is null)
-        {
-            return;
-        }
-
-        entity.AssignedAgentId = agentId;
-        await db.SaveChangesAsync();
-
-        await LoadDataAsync();
-    }
-
-    private async Task RunAgentAsync(TodoItem item)
-    {
-        if (item.AssignedAgentId is null || runningItemIds.Contains(item.Id))
-        {
-            return;
-        }
-
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var agent = await db.Agents.FindAsync(item.AssignedAgentId.Value);
-        if (agent is null)
-        {
-            return;
-        }
-
-        runningItemIds.Add(item.Id);
-        StateHasChanged();
-
-        string output;
-        try
-        {
-            var userPrompt = $"""
-                Task: {item.Title}
-                Category: {item.Category?.Name}
-                {(string.IsNullOrWhiteSpace(item.Description) ? "" : $"Description: {item.Description}")}
-
-                Break this task down into a short, concrete list of steps needed to complete it. Keep it under 10 items.
-                """;
-            output = await LlmClient.GetCompletionAsync(agent.SystemPrompt, userPrompt);
-        }
-        catch (Exception ex)
-        {
-            output = $"Error running agent: {ex.Message}";
-        }
-
-        var entity = await db.Items.FindAsync(item.Id);
-        if (entity is not null)
-        {
-            entity.AgentOutput = output;
-            entity.AgentOutputAt = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
-        }
-
-        runningItemIds.Remove(item.Id);
-        await LoadDataAsync();
-    }
-
-    private string GetLinkedInDraft(TodoItem item)
-    {
-        if (!linkedInDrafts.TryGetValue(item.Id, out var draft))
-        {
-            draft = item.AgentOutput ?? "";
-            linkedInDrafts[item.Id] = draft;
-        }
-
-        return draft;
-    }
-
-    private async Task PostToLinkedInAsync(TodoItem item)
-    {
-        if (postingItemIds.Contains(item.Id) || item.LinkedInPostedAt is not null)
-        {
-            return;
-        }
-
-        var text = GetLinkedInDraft(item);
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return;
-        }
-
-        postingItemIds.Add(item.Id);
-        linkedInErrors.Remove(item.Id);
-        StateHasChanged();
-
-        try
-        {
-            await LinkedInClient.PostAsync(text);
-
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var entity = await db.Items.FindAsync(item.Id);
-            if (entity is not null)
-            {
-                entity.LinkedInPostedAt = DateTimeOffset.UtcNow;
-                await db.SaveChangesAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            linkedInErrors[item.Id] = ex.Message;
-        }
-
-        postingItemIds.Remove(item.Id);
-        await LoadDataAsync();
-    }
-
-    private async Task DeleteItem(TodoItem item)
-    {
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var entity = await db.Items.FindAsync(item.Id);
-        if (entity is not null)
-        {
-            db.Items.Remove(entity);
-            await db.SaveChangesAsync();
-        }
-
-        await LoadDataAsync();
-    }
-
-    private static List<string> ParseSteps(string output)
-    {
-        var lines = output
-            .Split('\n')
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0)
-            .Select(l => Regex.Replace(l, @"^(\d+[\.\)]|[-*•])\s*", ""))
+        agents = await db.Agents.OrderBy(agent => agent.Name).ToListAsync();
+        categories = await db.Categories.OrderBy(category => category.Name).ToListAsync();
+        drafts = (await db.Items.Where(item => item.AgentOutput != null).AsNoTracking().ToListAsync())
+            .OrderByDescending(item => item.AgentOutputAt)
             .ToList();
+        LinkedInDisplayName = (await db.LinkedInSettings.AsNoTracking().FirstOrDefaultAsync())?.DisplayName ?? "LinkedIn member";
+    }
 
-        return lines.Count > 1 ? lines : [output.Trim()];
+    private void NewDraft()
+    {
+        currentDraft = null;
+        editableContent = string.Empty;
+        prompt = string.Empty;
+        errorMessage = string.Empty;
+    }
+
+    private void OpenDraft(ChangeEventArgs args)
+    {
+        if (!int.TryParse(Convert.ToString(args.Value), out var id)) return;
+        currentDraft = drafts.FirstOrDefault(draft => draft.Id == id);
+        editableContent = currentDraft?.AgentOutput ?? string.Empty;
+        selectedAgentId = currentDraft?.AssignedAgentId ?? selectedAgentId;
+        prompt = string.Empty;
+    }
+
+    private void ContentChanged(ChangeEventArgs args) => editableContent = Convert.ToString(args.Value) ?? string.Empty;
+
+    private async Task GenerateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(prompt) || selectedAgentId == 0 || generating) return;
+        generating = true;
+        errorMessage = string.Empty;
+        var request = prompt.Trim();
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var agent = await db.Agents.FindAsync(selectedAgentId);
+            if (agent is null) return;
+            var userPrompt = currentDraft is null
+                ? $"Write the final publish-ready LinkedIn post about this:\n{request}\n\nWriting voice: {SelectedVoice.Name}. {SelectedVoice.Direction}\nReturn only post copy. No plan, outline, analysis, or commentary."
+                : $"Revise this LinkedIn post as requested. Return the complete revised post only. Preserve the {SelectedVoice.Name} voice ({SelectedVoice.Direction}).\n\nRequest: {request}\n\nCurrent post:\n{editableContent}";
+            var systemPrompt = $"{agent.SystemPrompt}\nAlways return finished publishable LinkedIn copy, never planning output.";
+            var output = await LlmClient.GetCompletionAsync(systemPrompt, userPrompt);
+
+            if (currentDraft is null)
+            {
+                currentDraft = new TodoItem { Title = request.Length > 200 ? request[..200] : request, CategoryId = categories.First().Id, AssignedAgentId = selectedAgentId, CreatedBy = "me", CreatedAt = DateTimeOffset.UtcNow };
+                db.Items.Add(currentDraft);
+            }
+            else
+            {
+                currentDraft = await db.Items.FindAsync(currentDraft.Id);
+            }
+            currentDraft!.AgentOutput = output;
+            currentDraft.AgentOutputAt = DateTimeOffset.UtcNow;
+            currentDraft.AssignedAgentId = selectedAgentId;
+            await db.SaveChangesAsync();
+            editableContent = output;
+            prompt = string.Empty;
+            await LoadAsync();
+            currentDraft = drafts.First(draft => draft.Id == currentDraft.Id);
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { generating = false; }
+    }
+
+    private async Task SaveContentAsync()
+    {
+        if (currentDraft is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Items.FindAsync(currentDraft.Id);
+        if (entity is null) return;
+        entity.AgentOutput = editableContent;
+        entity.AgentOutputAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        await LoadAsync();
+        currentDraft = drafts.First(draft => draft.Id == entity.Id);
+    }
+
+    private async Task PostAsync()
+    {
+        if (currentDraft is null || string.IsNullOrWhiteSpace(editableContent) || posting) return;
+        posting = true;
+        errorMessage = string.Empty;
+        try
+        {
+            await SaveContentAsync();
+            await LinkedInClient.PostAsync(editableContent);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var entity = await db.Items.FindAsync(currentDraft.Id);
+            if (entity is not null) { entity.LinkedInPostedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(); }
+            await LoadAsync();
+            currentDraft = drafts.First(draft => draft.Id == entity!.Id);
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { posting = false; }
     }
 }

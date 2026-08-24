@@ -110,8 +110,12 @@
     private LinkedInSettings linkedIn = new();
     private DateTimeOffset? linkedInSavedAt;
 
-    private string DefaultModelPlaceholder => settings.Provider == "OpenAI" ? "gpt-4o-mini" : "claude-sonnet-5";
+    private string DefaultModelPlaceholder => settings.Provider == "OpenAI" && IsQwenEndpoint
+        ? "qwen3.7-plus"
+        : settings.Provider == "OpenAI" ? "gpt-4o-mini" : "claude-sonnet-5";
     private string DefaultBaseUrlPlaceholder => settings.Provider == "OpenAI" ? "https://api.openai.com" : "https://api.anthropic.com";
+    private bool IsQwenEndpoint => settings.BaseUrl.Contains("dashscope", StringComparison.OrdinalIgnoreCase)
+        || settings.BaseUrl.Contains("maas.aliyuncs.com", StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
